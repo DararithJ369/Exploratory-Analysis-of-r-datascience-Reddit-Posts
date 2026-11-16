@@ -161,19 +161,34 @@ def fit_nmf_topic_model(
 
     all_stopwords = list(base_stopwords | DOMAIN_STOPWORDS)
 
+    n_docs = len(texts)
+    effective_max_df = 0.85 if n_docs > 2 else 1.0
+    effective_min_df = 2 if n_docs > 5 else 1
+
     tfidf = TfidfVectorizer(
-        max_df=0.85,
-        min_df=2,
+        max_df=effective_max_df,
+        min_df=effective_min_df,
         ngram_range=(1, 2),
         stop_words=all_stopwords,
         token_pattern=r"(?u)\b[a-zA-Z]{3,}\b",
     )
-    dtm = tfidf.fit_transform(texts)
+    try:
+        dtm = tfidf.fit_transform(texts)
+    except ValueError as exc:
+        if "empty vocabulary" in str(exc).lower() or "max_df corresponds to" in str(exc).lower():
+            tfidf.set_params(min_df=1, max_df=1.0)
+            dtm = tfidf.fit_transform(texts)
+        else:
+            raise
+
+    n_samples, num_features = dtm.shape
+    actual_topics = max(1, min(n_topics, n_samples, num_features))
+    init_mode = "nndsvda" if min(n_samples, num_features) >= actual_topics else "random"
 
     nmf = NMF(
-        n_components=n_topics,
+        n_components=actual_topics,
         random_state=random_state,
-        init="nndsvda",
+        init=init_mode,
         max_iter=400,
     )
     nmf.fit(dtm)

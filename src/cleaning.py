@@ -55,9 +55,12 @@ def detect_iqr_outliers(
     Returns:
         Tuple of (boolean Series indicating outliers, lower fence, upper fence).
     """
+    if series is None or series.empty:
+        return pd.Series(dtype=bool, index=series.index if series is not None else None), 0.0, 0.0
+
     s = pd.to_numeric(series, errors="coerce").fillna(0)
-    q1 = s.quantile(0.25)
-    q3 = s.quantile(0.75)
+    q1 = float(s.quantile(0.25))
+    q3 = float(s.quantile(0.75))
     iqr = q3 - q1
     lower_fence = q1 - (factor * iqr)
     upper_fence = q3 + (factor * iqr)

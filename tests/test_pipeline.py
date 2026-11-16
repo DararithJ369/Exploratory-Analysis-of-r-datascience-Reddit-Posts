@@ -182,6 +182,13 @@ class TestDataCleaning(unittest.TestCase):
         self.assertGreater(upper, 20)
         self.assertLess(upper, 200)
 
+    def test_iqr_outlier_detection_empty_series(self):
+        """Verifies Tukey IQR outlier detection gracefully handles empty series."""
+        outliers, lower, upper = detect_iqr_outliers(pd.Series(dtype=float))
+        self.assertEqual(len(outliers), 0)
+        self.assertEqual(lower, 0.0)
+        self.assertEqual(upper, 0.0)
+
     def test_clean_data_outlier_flags(self):
         """Verifies outlier indicator columns exist in output dataframe."""
         cleaned = clean_reddit_data(self.sample_df, remove_bots=False)
@@ -245,6 +252,13 @@ class TestNLPAndTopicModeling(unittest.TestCase):
         self.assertGreater(assigned.loc[0, "nmf_confidence"], 0.0)
         self.assertEqual(assigned.loc[1, "nmf_topic_id"], 0)
         self.assertEqual(assigned.loc[1, "nmf_confidence"], 0.0)
+
+    def test_nmf_small_vocabulary_resilience(self):
+        """Verifies NMF dynamically falls back when vocabulary count is constrained."""
+        sparse_texts = ["python code script", "python programming"]
+        nmf_model, tfidf_vec, topics = fit_nmf_topic_model(sparse_texts, n_topics=5)
+        self.assertGreaterEqual(len(topics), 1)
+        self.assertLessEqual(len(topics), 5)
 
 
 class TestScraperFallback(unittest.TestCase):
