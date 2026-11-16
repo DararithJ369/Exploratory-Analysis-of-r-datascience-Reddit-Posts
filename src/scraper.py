@@ -142,12 +142,23 @@ def scrape_listing(
 
 def scrape_post_body(post_url: str, headers: Optional[Dict[str, str]] = None) -> str:
     """Fetches self-text body for a single post."""
-    if not post_url.startswith("https://old.reddit.com/r/datascience/"):
+    if not post_url or not isinstance(post_url, str):
+        return ""
+
+    normalized_url = post_url.strip()
+    if normalized_url.startswith("http://"):
+        normalized_url = "https://" + normalized_url[7:]
+    if normalized_url.startswith("https://reddit.com/"):
+        normalized_url = "https://old.reddit.com/" + normalized_url[19:]
+    elif normalized_url.startswith("https://www.reddit.com/"):
+        normalized_url = "https://old.reddit.com/" + normalized_url[23:]
+
+    if not normalized_url.startswith("https://old.reddit.com/r/datascience/"):
         return ""
 
     headers = headers or DEFAULT_HEADERS
     try:
-        resp = requests.get(post_url, headers=headers, timeout=10)
+        resp = requests.get(normalized_url, headers=headers, timeout=10)
         if resp.status_code != 200:
             return ""
         soup = BeautifulSoup(resp.text, "html.parser")
@@ -157,7 +168,7 @@ def scrape_post_body(post_url: str, headers: Optional[Dict[str, str]] = None) ->
         body_div = post_div.find("div", class_="md")
         return body_div.get_text(separator=" ", strip=True) if body_div else ""
     except Exception as exc:
-        logger.debug("Could not scrape body for %s: %s", post_url, exc)
+        logger.debug("Could not scrape body for %s: %s", normalized_url, exc)
         return ""
 
 

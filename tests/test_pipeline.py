@@ -27,7 +27,7 @@ from src.nlp import (
     fit_nmf_topic_model,
     assign_nmf_topics,
 )
-from src.scraper import scrape_reddit_dataset
+from src.scraper import scrape_reddit_dataset, scrape_post_body
 from main import compute_kruskal_tests, export_statistical_report
 
 
@@ -287,6 +287,12 @@ class TestScraperFallback(unittest.TestCase):
         except (ValueError, TypeError):
             score_val = 0
         self.assertEqual(score_val, 0)
+
+    def test_scrape_post_body_domain_guard(self):
+        """Verifies scrape_post_body rejects external or invalid URLs without HTTP request."""
+        self.assertEqual(scrape_post_body("https://external-site.com/test"), "")
+        self.assertEqual(scrape_post_body(""), "")
+        self.assertEqual(scrape_post_body(None), "")
 
 
 class TestStatisticalReporting(unittest.TestCase):

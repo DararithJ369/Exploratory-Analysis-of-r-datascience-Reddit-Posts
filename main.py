@@ -249,6 +249,7 @@ def main():
     parser.add_argument("--input", type=str, default="data/reddit_datascience.csv", help="Input raw CSV path")
     parser.add_argument("--output", type=str, default="data/reddit_datascience_clean.csv", help="Output cleaned CSV path")
     parser.add_argument("--report", type=str, default="data/statistical_report.md", help="Path to export markdown statistical report")
+    parser.add_argument("--no-report", action="store_const", const=None, dest="report", help="Skip exporting markdown statistical report")
     parser.add_argument("--img-dir", type=str, default="img", help="Directory to save exported charts")
     parser.add_argument("--no-images", action="store_false", dest="export_images", help="Skip generating images")
 
