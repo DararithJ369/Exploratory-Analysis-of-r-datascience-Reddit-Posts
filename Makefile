@@ -1,4 +1,4 @@
-.PHONY: help install test check run run-cached report img jupyter docker-build docker-pipeline docker-jupyter docker-test clean
+.PHONY: help install test check run run-cached report img web jupyter docker-build docker-pipeline docker-web docker-jupyter docker-test clean
 
 PYTHON ?= python3
 UV ?= $(shell command -v uv 2>/dev/null)
@@ -12,9 +12,11 @@ help:
 	@echo "  make run-cached      Execute pipeline using cached dataset (no scraping)"
 	@echo "  make report          Generate academic statistical markdown report"
 	@echo "  make img             Regenerate publication-grade figures into img/"
+	@echo "  make web             Launch interactive FastAPI web workbench on port 8000"
 	@echo "  make jupyter         Launch interactive JupyterLab on port 8888"
 	@echo "  make docker-build    Build Docker container images"
 	@echo "  make docker-pipeline Run pipeline inside Docker container"
+	@echo "  make docker-web      Start interactive web workbench inside Docker container"
 	@echo "  make docker-jupyter  Start JupyterLab service inside Docker container"
 	@echo "  make docker-test     Run unit test suite inside Docker container"
 	@echo "  make clean           Remove temporary cache files and artifacts"
@@ -45,6 +47,9 @@ report:
 img:
 	$(PYTHON) -m src.visualization --input data/reddit_datascience_clean.csv --output-dir img
 
+web:
+	$(PYTHON) -m src.webapp --host 127.0.0.1 --port 8000
+
 jupyter:
 	jupyter lab --port 8888
 
@@ -53,6 +58,9 @@ docker-build:
 
 docker-pipeline:
 	docker compose up pipeline
+
+docker-web:
+	docker compose up web
 
 docker-jupyter:
 	docker compose up jupyter

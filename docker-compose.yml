@@ -17,6 +17,32 @@ services:
       - NLTK_DATA=/workspace/data/nltk_data
     restart: "no"
 
+  # Interactive FastAPI Web Workbench accessible on http://localhost:8000
+  web:
+    image: reddit-datascience:latest
+    container_name: reddit_web
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["web"]
+    tty: true
+    stdin_open: true
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/workspace
+      - /workspace/data/nltk_data
+    environment:
+      - MPLCONFIGDIR=/tmp/matplotlib
+      - NLTK_DATA=/workspace/data/nltk_data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/api/meta\")' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   # Interactive JupyterLab service accessible on http://localhost:8888
   jupyter:
     image: reddit-datascience:latest

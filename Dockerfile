@@ -37,8 +37,8 @@ COPY . /workspace
 # Ensure entrypoint is executable
 RUN chmod +x /workspace/entrypoint.sh
 
-# Expose JupyterLab port
-EXPOSE 8888
+# Expose JupyterLab and Web Workbench ports
+EXPOSE 8888 8000
 
 # Set entrypoint and default command
 ENTRYPOINT ["/workspace/entrypoint.sh"]

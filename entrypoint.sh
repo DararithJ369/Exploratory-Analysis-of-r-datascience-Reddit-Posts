@@ -19,6 +19,12 @@ case "$MODE" in
     exec python main.py "$@"
     ;;
 
+  web)
+    echo "Starting interactive web workbench on port 8000..."
+    shift 1 2>/dev/null || true
+    exec uvicorn src.webapp:app --host 0.0.0.0 --port 8000 "$@"
+    ;;
+
   jupyter)
     echo "Starting JupyterLab server on port 8888..."
     shift 1 2>/dev/null || true

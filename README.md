@@ -8,6 +8,7 @@ A reproducible data science pipeline examining submission themes, engagement dyn
 
 ### Docker Automation (Recommended)
 ```bash
+docker compose up web        # Interactive web analytics workbench on http://localhost:8000
 docker compose up pipeline   # Headless batch execution (scraping, cleaning, NMF, reports, figures)
 docker compose up jupyter    # Interactive JupyterLab workspace on http://localhost:8888
 docker compose run --rm test # Run automated unit test suite
@@ -16,6 +17,7 @@ docker compose run --rm test # Run automated unit test suite
 ### Local Execution
 ```bash
 make install     # Install dependencies via Astral uv or pip
+make web         # Launch interactive FastAPI web workbench on http://127.0.0.1:8000
 make run-cached  # Execute pipeline on baseline dataset (no live scraping)
 make report      # Generate statistical markdown report at data/statistical_report.md
 make img         # Regenerate publication-grade figures into img/
@@ -41,7 +43,8 @@ Reddit-DataScience-Scraping&Analysis/
 │   └── statistical_report.md        # Generated analytical summary report
 ├── helper/                    # Backward-compatibility wrapper modules
 ├── img/                       # Publication-grade figures (300 DPI)
-├── src/                       # Decoupled domain modules (scraper, cleaning, nlp, visualization)
+├── src/                       # Decoupled domain modules (scraper, cleaning, nlp, visualization, webapp)
+├── web/                       # Interactive HTML/CSS/JS + Plotly.js web workbench assets
 └── tests/                     # Automated unit test suite
 ```
 
@@ -119,6 +122,17 @@ Reddit-DataScience-Scraping&Analysis/
 
 - **What it shows**: Distribution of VADER compound sentiment scores across discussion categories, annotated with category sample sizes ($N$).
 - **Interpretation**: The community maintains a predominantly positive-to-neutral tone (66.1% positive, 20.9% neutral, 13.0% negative). Salary discussions display the highest median sentiment (+0.963, 83.3% positive) reflecting compensation optimism. Conversely, Advice discussions record the lowest median sentiment (0.000, 40.0% negative), reflecting anxieties over career transitions and layoffs. Furthermore, technical troubleshooting posts in Career and Other exhibit scores down to -0.836 due to dictionary-based sentiment scoring of terms like *error*, *loss*, and *exception* despite emotionally neutral intent.
+
+---
+
+## Interactive Web Application
+
+In addition to headless batch execution and Jupyter notebooks, the repository provides a standalone **FastAPI + Vanilla JS + Plotly.js** web workbench (`src/webapp.py` and `web/`):
+
+1. **Dynamic Subset Filtering & Live Statistics**: Filter by keyword, category, VADER sentiment, NMF latent topic, submission type, minimum score, or Tukey 1.5x IQR outlier exclusion. All KPI cards (medians, IQRs, Spearman rank correlation, and Kruskal-Wallis H-tests) recompute dynamically via `/api/posts`.
+2. **Interactive Visualizations & CSV Export**: Toggle between `log1p` and linear scales, cumulative vs. daily velocity metrics, and UTC vs. Eastern Time (`EDT`/`EST`) circadian heatmaps; download the active slice directly via `/api/export`.
+3. **Post Inspector Modal**: Sort and inspect individual subreddit submissions with full normalized body text, sentiment breakdown, NMF topic confidence, and direct thread links.
+4. **Live NLP Post Analyzer**: Submit custom titles and bodies to `/api/analyze` for instant regex categorization with historical benchmarks, VADER polarity scoring, NMF topic projection, and top-3 TF-IDF cosine-similar historical submissions.
 
 ---
 
