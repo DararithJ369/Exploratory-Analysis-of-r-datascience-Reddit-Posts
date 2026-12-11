@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>r/datascience Exploratory Analytics Workbench</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.plot.ly/plotly-2.32.0.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div>
+        <p class="eyebrow">PDAS Research Workbench | Institute of Technology of Cambodia (ITC)</p>
+        <h1>r/datascience Exploratory Analytics Workbench</h1>
+        <p class="subtitle" id="dataset-subtitle">
+          Interactive non-parametric exploration, circadian telemetry, and real-time NLP modeling across organic subreddit submissions.
+        </p>
+      </div>
+      <div class="header-actions">
+        <span class="status-pill" id="connection-status">Loading dataset...</span>
+      </div>
+    </div>
+    <nav class="tab-nav container" aria-label="Workbench Sections">
+      <button type="button" class="tab-btn active" data-tab="explorer">Interactive Explorer</button>
+      <button type="button" class="tab-btn" data-tab="inspector">Post Inspector</button>
+      <button type="button" class="tab-btn" data-tab="analyzer">Live Post Analyzer</button>
+      <button type="button" class="tab-btn" data-tab="report">Figures &amp; Report</button>
+    </nav>
+  </header>
+
+  <main class="container main-content">
+    <!-- Persistent Filter Toolbar shared by Interactive Explorer and Post Inspector -->
+    <section class="panel filter-panel" id="shared-filter-bar" aria-label="Dataset Filters">
+      <div class="filter-row-top">
+        <div class="field-group search-group">
+          <label for="filter-search">Keyword Search (Title, Body, Author)</label>
+          <input type="text" id="filter-search" placeholder="e.g., salary, agent, transition, python..." autocomplete="off" />
+        </div>
+
+        <div class="field-group">
+          <label for="filter-sentiment">VADER Sentiment</label>
+          <select id="filter-sentiment">
+            <option value="">All Sentiments</option>
+            <option value="Positive">Positive</option>
+            <option value="Neutral">Neutral</option>
+            <option value="Negative">Negative</option>
+          </select>
+        </div>
+
+        <div class="field-group">
+          <label for="filter-nmf">NMF Latent Topic</label>
+          <select id="filter-nmf">
+            <option value="">All Latent Topics</option>
+          </select>
+        </div>
+
+        <div class="field-group">
+          <label for="filter-body">Submission Type</label>
+          <select id="filter-body">
+            <option value="all">All Submissions</option>
+            <option value="with_body">With Body Text Only</option>
+            <option value="title_only">Title / Link Only</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="filter-row-bottom">
+        <div class="field-group category-group">
+          <span class="field-label">Topic Categories (Multi-Select)</span>
+          <div class="chip-container" id="category-chips"></div>
+        </div>
+
+        <div class="field-group slider-group">
+          <label for="filter-min-score">
+            Minimum Score: <strong id="min-score-val">0</strong>
+          </label>
+          <input type="range" id="filter-min-score" min="0" max="200" step="1" value="0" />
+        </div>
+
+        <div class="field-group checkbox-group">
+          <label class="checkbox-label">
+            <input type="checkbox" id="filter-exclude-outliers" />
+            <span>Exclude Tukey 1.5x IQR Outliers</span>
+          </label>
+        </div>
+
+        <div class="filter-actions">
+          <button type="button" class="btn btn-secondary" id="btn-reset-filters">Reset Filters</button>
+          <button type="button" class="btn btn-primary" id="btn-export-csv">Export Filtered CSV</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 1: Interactive Explorer -->
+    <section id="tab-explorer" class="tab-panel active" role="tabpanel">
+      <div class="kpi-grid" id="kpi-ribbon">
+        <article class="kpi-card">
+          <span class="kpi-label">Filtered Posts (N)</span>
+          <strong class="kpi-value" id="kpi-n">--</strong>
+          <span class="kpi-meta" id="kpi-outliers">Outliers: --</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Median Score (IQR)</span>
+          <strong class="kpi-value" id="kpi-score">--</strong>
+          <span class="kpi-meta" id="kpi-mean-score">Mean: --</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Median Comments (IQR)</span>
+          <strong class="kpi-value" id="kpi-comments">--</strong>
+          <span class="kpi-meta">Non-parametric dispersion</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Spearman Rank Correlation</span>
+          <strong class="kpi-value" id="kpi-spearman">--</strong>
+          <span class="kpi-meta" id="kpi-spearman-p">p-value: --</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Kruskal-Wallis H (Score)</span>
+          <strong class="kpi-value" id="kpi-kruskal">--</strong>
+          <span class="kpi-meta" id="kpi-kruskal-p">p-value: --</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Positive Sentiment Share</span>
+          <strong class="kpi-value" id="kpi-positive">--</strong>
+          <span class="kpi-meta">VADER compound &gt; 0.05</span>
+        </article>
+      </div>
+
+      <div class="charts-grid">
+        <article class="panel chart-card">
+          <div class="chart-header">
+            <div>
+              <h2>Score vs. Comment Count</h2>
+              <p class="chart-note">Click any point to inspect full submission telemetry.</p>
+            </div>
+            <div class="chart-controls">
+              <div class="segmented" role="group" aria-label="Scale toggle">
+                <button type="button" class="seg-btn active" data-scatter-scale="log">Log1p</button>
+                <button type="button" class="seg-btn" data-scatter-scale="linear">Linear</button>
+              </div>
+              <div class="segmented" role="group" aria-label="Metric toggle">
+                <button type="button" class="seg-btn active" data-scatter-metric="cumulative">Cumulative</button>
+                <button type="button" class="seg-btn" data-scatter-metric="velocity">Per Day</button>
+              </div>
+            </div>
+          </div>
+          <div id="chart-scatter" class="chart-surface"></div>
+        </article>
+
+        <article class="panel chart-card">
+          <div class="chart-header">
+            <div>
+              <h2>Median Engagement by Category</h2>
+              <p class="chart-note">Compares central tendency across rule-based categories.</p>
+            </div>
+            <div class="chart-controls">
+              <div class="segmented" role="group" aria-label="Category metric toggle">
+                <button type="button" class="seg-btn active" data-cat-metric="cumulative">Cumulative Median</button>
+                <button type="button" class="seg-btn" data-cat-metric="velocity">Daily Velocity</button>
+              </div>
+            </div>
+          </div>
+          <div id="chart-category" class="chart-surface"></div>
+        </article>
+
+        <article class="panel chart-card">
+          <div class="chart-header">
+            <div>
+              <h2>Circadian Submission Heatmap</h2>
+              <p class="chart-note">Day of Week by Hour posting density across filtered posts.</p>
+            </div>
+            <div class="chart-controls">
+              <div class="segmented" role="group" aria-label="Timezone toggle">
+                <button type="button" class="seg-btn active" data-tz="eastern">Eastern (EDT/EST)</button>
+                <button type="button" class="seg-btn" data-tz="utc">UTC</button>
+              </div>
+            </div>
+          </div>
+          <div id="chart-circadian" class="chart-surface"></div>
+        </article>
+
+        <article class="panel chart-card">
+          <div class="chart-header">
+            <div>
+              <h2>VADER Sentiment Distribution by Category</h2>
+              <p class="chart-note">Compound polarity [-1.0, +1.0] quartile dispersion.</p>
+            </div>
+          </div>
+          <div id="chart-sentiment" class="chart-surface"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- TAB 2: Post Inspector -->
+    <section id="tab-inspector" class="tab-panel" role="tabpanel" hidden>
+      <div class="panel table-panel">
+        <div class="table-toolbar">
+          <div>
+            <h2>Submission Registry</h2>
+            <p class="chart-note">
+              Showing <strong id="inspector-count">0</strong> matching posts. Click any row to open full NLP and engagement details.
+            </p>
+          </div>
+          <div class="sort-controls">
+            <label for="sort-by-select">Sort By</label>
+            <select id="sort-by-select">
+              <option value="score">Score</option>
+              <option value="comment_count">Comments</option>
+              <option value="score_per_day">Score / Day</option>
+              <option value="sentiment_compound">Sentiment Compound</option>
+              <option value="created_utc">Timestamp (UTC)</option>
+            </select>
+            <button type="button" class="btn btn-secondary" id="btn-sort-order">Desc</button>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table class="data-table" id="posts-table">
+            <thead>
+              <tr>
+                <th data-sort="post_title" class="no-sort">Title &amp; Flair</th>
+                <th>Category</th>
+                <th data-sort="score" class="sortable num">Score</th>
+                <th data-sort="comment_count" class="sortable num">Comments</th>
+                <th data-sort="score_per_day" class="sortable num">Score/Day</th>
+                <th data-sort="sentiment_compound" class="sortable num">Sentiment</th>
+                <th>NMF Latent Topic</th>
+                <th data-sort="created_utc" class="sortable">Date (UTC)</th>
+              </tr>
+            </thead>
+            <tbody id="posts-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Live Post Analyzer -->
+    <section id="tab-analyzer" class="tab-panel" role="tabpanel" hidden>
+      <div class="analyzer-layout">
+        <article class="panel analyzer-form-card">
+          <h2>Live Submission NLP Analyzer</h2>
+          <p class="chart-note">
+            Evaluate a draft or hypothetical r/datascience submission using the pipeline's regex classifier,
+            VADER sentiment engine, fitted NMF topic model, and TF-IDF nearest-neighbor retrieval.
+          </p>
+
+          <div class="preset-bar">
+            <span class="field-label">Load Sample Preset:</span>
+            <button type="button" class="btn btn-chip" data-preset="salary">Salary Negotiation</button>
+            <button type="button" class="btn btn-chip" data-preset="agent">AI Agent Showcase</button>
+            <button type="button" class="btn btn-chip" data-preset="career">Career Transition</button>
+          </div>
+
+          <form id="analyze-form">
+            <div class="field-group">
+              <label for="analyze-title">Submission Title (Required)</label>
+              <input type="text" id="analyze-title" required placeholder="Enter a post title..." />
+            </div>
+
+            <div class="field-group">
+              <label for="analyze-flair">Reddit Flair (Optional)</label>
+              <input type="text" id="analyze-flair" placeholder="e.g., Career, Discussion, Projects/Tooling" />
+            </div>
+
+            <div class="field-group">
+              <label for="analyze-body">Post Body Text (Optional)</label>
+              <textarea id="analyze-body" rows="6" placeholder="Paste full self-text body for deeper VADER and NMF projection..."></textarea>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary" id="btn-run-analyze">Analyze Submission</button>
+              <span class="error-text" id="analyze-error" hidden></span>
+            </div>
+          </form>
+        </article>
+
+        <article class="panel analyzer-results-card" id="analyze-results">
+          <h2>Model Inference Results</h2>
+          <p class="chart-note" id="analyze-placeholder">
+            Submit a title and optional body on the left to inspect category benchmarks, VADER polarity,
+            NMF latent topic weights, and historical similar posts.
+          </p>
+          <div id="analyze-output" hidden>
+            <div class="result-section">
+              <div class="result-grid-2">
+                <div class="metric-box">
+                  <span class="kpi-label">Predicted Category</span>
+                  <strong class="kpi-value" id="res-category">--</strong>
+                  <span class="kpi-meta" id="res-benchmark">Benchmark: --</span>
+                </div>
+                <div class="metric-box">
+                  <span class="kpi-label">VADER Polarity</span>
+                  <strong class="kpi-value" id="res-sentiment-label">--</strong>
+                  <span class="kpi-meta" id="res-sentiment-compound">Compound: --</span>
+                </div>
+              </div>
+              <div class="vader-breakdown" id="res-vader-bars"></div>
+              <p class="caveat-note">
+                Lexical caveat: Technical nouns such as <em>error</em>, <em>loss</em>, or <em>bias</em> may shift VADER polarity negative even in neutral inquiries.
+              </p>
+            </div>
+
+            <div class="result-section">
+              <h3>NMF Latent Topic Projection</h3>
+              <p class="nmf-primary" id="res-nmf-primary">--</p>
+              <p class="chart-note" id="res-nmf-keywords"></p>
+              <div id="res-nmf-bars" class="nmf-bars"></div>
+            </div>
+
+            <div class="result-section">
+              <h3>Top 3 Similar Historical Submissions (TF-IDF Cosine)</h3>
+              <div id="res-similar-list" class="similar-list"></div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- TAB 4: Figures & Report -->
+    <section id="tab-report" class="tab-panel" role="tabpanel" hidden>
+      <div class="panel report-section-panel">
+        <div class="section-header-row">
+          <div>
+            <h2>Publication Figures (300 DPI)</h2>
+            <p class="chart-note">Static manuscript figures generated by the pipeline. Click any figure to enlarge.</p>
+          </div>
+        </div>
+        <div class="figures-grid" id="figures-grid"></div>
+      </div>
+
+      <div class="panel report-section-panel">
+        <h2>Statistical &amp; Methodological Report</h2>
+        <div class="markdown-body" id="statistical-report-body">Loading report...</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Post Detail Modal -->
+  <div class="modal-backdrop" id="post-modal" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div class="modal-badges" id="modal-badges"></div>
+        <button type="button" class="modal-close" id="modal-close-btn" aria-label="Close modal">Close</button>
+      </div>
+      <h2 id="modal-title"></h2>
+      <p class="modal-meta" id="modal-meta"></p>
+      <div class="modal-metrics-grid" id="modal-metrics"></div>
+      <div class="modal-body-block">
+        <h3>Normalized Body Text</h3>
+        <div class="modal-body-text" id="modal-body-text"></div>
+      </div>
+      <div class="modal-footer">
+        <a id="modal-reddit-link" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+          Open Original Thread on Reddit
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image Lightbox Modal -->
+  <div class="modal-backdrop" id="image-modal" hidden role="dialog" aria-modal="true" aria-labelledby="image-modal-title">
+    <div class="modal-dialog modal-dialog-wide">
+      <div class="modal-header">
+        <h2 id="image-modal-title"></h2>
+        <button type="button" class="modal-close" id="image-modal-close" aria-label="Close image">Close</button>
+      </div>
+      <img id="image-modal-img" src="" alt="Enlarged analytical figure" class="lightbox-img" />
+      <p id="image-modal-caption" class="chart-note"></p>
+    </div>
+  </div>
+</body>
+</html>
