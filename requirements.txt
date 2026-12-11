@@ -19,6 +19,11 @@ nltk>=3.8.1
 requests>=2.31.0
 beautifulsoup4>=4.12.0
 
+# Interactive Web API & Frontend Serving
+fastapi>=0.110.0
+uvicorn>=0.29.0
+httpx>=0.27.0
+
 # Interactive Notebook Environment & Automation
 jupyterlab>=4.0.0
 ipykernel>=6.25.0
