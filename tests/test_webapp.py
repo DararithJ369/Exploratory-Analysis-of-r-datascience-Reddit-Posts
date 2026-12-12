@@ -14,12 +14,15 @@ class TestWebAppAPI(unittest.TestCase):
         cls.client = TestClient(app)
 
     def test_index_page_served(self) -> None:
-        """Verifies GET / serves HTML containing the workbench title and explorer root."""
+        """Verifies GET / serves HTML with editorial workbench markup, tablist, and native dialogs."""
         res = self.client.get("/")
         self.assertEqual(res.status_code, 200)
         self.assertIn("text/html", res.headers.get("content-type", ""))
         self.assertIn("Exploratory Analytics Workbench", res.text)
         self.assertIn("tab-explorer", res.text)
+        self.assertIn('role="tablist"', res.text)
+        self.assertIn('<dialog id="post-modal"', res.text)
+        self.assertIn('closedby="any"', res.text)
 
     def test_meta_endpoint(self) -> None:
         """Verifies GET /api/meta returns expected metadata and topic definitions."""
