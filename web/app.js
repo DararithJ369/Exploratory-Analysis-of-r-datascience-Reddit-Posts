@@ -23,12 +23,12 @@ const state = {
 };
 
 const CATEGORY_COLORS = {
-  Career: "#1d4ed8",
+  Career: "#0f4c5c",
   Salary: "#15803d",
-  "AI/LLM": "#7c3aed",
+  "AI/LLM": "#6d28d9",
   Learning: "#0369a1",
-  Project: "#b45309",
-  Advice: "#be123c",
+  Project: "#c2410c",
+  Advice: "#991b1b",
   Other: "#64748b",
 };
 
@@ -70,6 +70,116 @@ function buildFilterParams() {
   params.set("sort_by", state.sortBy);
   params.set("order", state.sortOrder);
   return params;
+}
+
+function syncUrlState() {
+  const params = buildFilterParams();
+  if (state.activeTab !== "explorer") {
+    params.set("tab", state.activeTab);
+  }
+  const qs = params.toString();
+  const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+  window.history.replaceState(null, "", nextUrl);
+}
+
+function hydrateStateFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get("tab");
+  if (tab && ["explorer", "inspector", "analyzer", "report"].includes(tab)) {
+    state.activeTab = tab;
+  }
+  if (params.has("q")) state.q = params.get("q") || "";
+  if (params.has("category")) {
+    (params.get("category") || "")
+      .split(",")
+      .map((c) => c.trim())
+      .filter(Boolean)
+      .forEach((c) => state.selectedCategories.add(c));
+  }
+  if (params.has("sentiment")) state.sentiment = params.get("sentiment") || "";
+  if (params.has("nmf_topic")) state.nmfTopic = params.get("nmf_topic") || "";
+  if (params.has("min_score")) state.minScore = Math.max(0, Number(params.get("min_score")) || 0);
+  if (params.get("exclude_outliers") === "true") state.excludeOutliers = true;
+  if (params.has("body_filter")) state.bodyFilter = params.get("body_filter") || "all";
+  if (params.has("sort_by")) state.sortBy = params.get("sort_by") || "score";
+  if (params.has("order")) state.sortOrder = params.get("order") === "asc" ? "asc" : "desc";
+}
+
+function applyStateToControls() {
+  document.getElementById("filter-search").value = state.q;
+  document.getElementById("filter-sentiment").value = state.sentiment;
+  document.getElementById("filter-nmf").value = state.nmfTopic;
+  document.getElementById("filter-body").value = state.bodyFilter;
+  document.getElementById("filter-min-score").value = String(state.minScore);
+  document.getElementById("min-score-val").textContent = String(state.minScore);
+  document.getElementById("filter-exclude-outliers").checked = state.excludeOutliers;
+  document.getElementById("sort-by-select").value = state.sortBy;
+  document.getElementById("btn-sort-order").textContent = state.sortOrder === "desc" ? "DESC" : "ASC";
+
+  document.querySelectorAll("#category-chips .chip-btn").forEach((btn) => {
+    const cat = btn.getAttribute("data-category");
+    btn.classList.toggle("active", state.selectedCategories.has(cat));
+  });
+}
+
+function renderActiveFilterTags() {
+  const bar = document.getElementById("active-filters-bar");
+  const tags = [];
+
+  if (state.q.trim()) {
+    tags.push({ key: "q", val: "", label: `Query: "${state.q.trim()}"` });
+  }
+  state.selectedCategories.forEach((cat) => {
+    tags.push({ key: "category", val: cat, label: `Category: ${cat}` });
+  });
+  if (state.sentiment) {
+    tags.push({ key: "sentiment", val: "", label: `Sentiment: ${state.sentiment}` });
+  }
+  if (state.nmfTopic) {
+    tags.push({ key: "nmfTopic", val: "", label: `Topic: ${state.nmfTopic}` });
+  }
+  if (state.bodyFilter !== "all") {
+    tags.push({ key: "bodyFilter", val: "", label: `Type: ${state.bodyFilter}` });
+  }
+  if (state.minScore > 0) {
+    tags.push({ key: "minScore", val: "", label: `Min Score >= ${state.minScore}` });
+  }
+  if (state.excludeOutliers) {
+    tags.push({ key: "excludeOutliers", val: "", label: "Tukey Outliers Excluded" });
+  }
+
+  if (!tags.length) {
+    bar.hidden = true;
+    bar.innerHTML = "";
+    return;
+  }
+
+  bar.hidden = false;
+  bar.innerHTML =
+    `<span class="field-label">Active:</span>` +
+    tags
+      .map(
+        (t) =>
+          `<button type="button" class="active-filter-tag" data-clear-key="${escapeHtml(t.key)}" data-clear-val="${escapeHtml(t.val)}">${escapeHtml(t.label)} x</button>`
+      )
+      .join("");
+
+  bar.querySelectorAll(".active-filter-tag").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.getAttribute("data-clear-key");
+      const val = btn.getAttribute("data-clear-val");
+      if (key === "q") state.q = "";
+      else if (key === "category") state.selectedCategories.delete(val);
+      else if (key === "sentiment") state.sentiment = "";
+      else if (key === "nmfTopic") state.nmfTopic = "";
+      else if (key === "bodyFilter") state.bodyFilter = "all";
+      else if (key === "minScore") state.minScore = 0;
+      else if (key === "excludeOutliers") state.excludeOutliers = false;
+
+      applyStateToControls();
+      refreshFilteredData();
+    });
+  });
 }
 
 async function fetchJson(url, options) {
@@ -114,6 +224,17 @@ function renderKPIs(kpis) {
 function renderFallbackNotice(containerId, message) {
   const el = document.getElementById(containerId);
   el.innerHTML = `<div class="chart-fallback">${escapeHtml(message)}</div>`;
+}
+
+function basePlotlyLayout(extra) {
+  return Object.assign(
+    {
+      font: { family: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', size: 12, color: "#141413" },
+      paper_bgcolor: "rgba(0,0,0,0)",
+      plot_bgcolor: "#faf9f6",
+    },
+    extra
+  );
 }
 
 function renderAllCharts() {
@@ -175,8 +296,8 @@ function renderScatterChart() {
       hoverinfo: "text",
       marker: {
         size: 9,
-        opacity: 0.82,
-        color: CATEGORY_COLORS[cat] || "#475569",
+        opacity: 0.85,
+        color: CATEGORY_COLORS[cat] || "#64748b",
         line: { width: 1, color: "#ffffff" },
       },
     };
@@ -188,15 +309,13 @@ function renderScatterChart() {
   window.Plotly.newPlot(
     container,
     traces,
-    {
-      margin: { t: 10, r: 16, b: 48, l: 54 },
-      xaxis: { title: xLabel, zeroline: false },
-      yaxis: { title: yLabel, zeroline: false },
+    basePlotlyLayout({
+      margin: { t: 10, r: 16, b: 50, l: 54 },
+      xaxis: { title: xLabel, zeroline: false, gridcolor: "#ebe8e0" },
+      yaxis: { title: yLabel, zeroline: false, gridcolor: "#ebe8e0" },
       legend: { orientation: "h", y: -0.22 },
       hovermode: "closest",
-      paper_bgcolor: "rgba(0,0,0,0)",
-      plot_bgcolor: "#fafbfc",
-    },
+    }),
     { responsive: true, displayModeBar: false }
   );
 
@@ -232,24 +351,23 @@ function renderCategoryChart() {
         type: "bar",
         x: labels,
         y: scoreVals,
-        marker: { color: "#1d4ed8" },
+        marker: { color: "#0f4c5c" },
       },
       {
         name: isVelocity ? "Median Comments / Day" : "Median Comments",
         type: "bar",
         x: labels,
         y: commentVals,
-        marker: { color: "#0f766e" },
+        marker: { color: "#c2410c" },
       },
     ],
-    {
+    basePlotlyLayout({
       barmode: "group",
       margin: { t: 10, r: 16, b: 64, l: 52 },
-      yaxis: { title: isVelocity ? "Median Daily Velocity" : "Median Cumulative Count" },
+      xaxis: { gridcolor: "#ebe8e0" },
+      yaxis: { title: isVelocity ? "Median Daily Velocity" : "Median Cumulative Count", gridcolor: "#ebe8e0" },
       legend: { orientation: "h", y: -0.26 },
-      paper_bgcolor: "rgba(0,0,0,0)",
-      plot_bgcolor: "#fafbfc",
-    },
+    }),
     { responsive: true, displayModeBar: false }
   );
 }
@@ -275,16 +393,20 @@ function renderCircadianChart() {
         x: xHours,
         y: state.charts.day_labels,
         type: "heatmap",
-        colorscale: "Blues",
+        colorscale: [
+          [0, "#faf9f6"],
+          [0.25, "#cbe1e6"],
+          [0.6, "#3b8294"],
+          [1, "#0f4c5c"],
+        ],
         hoverongaps: false,
       },
     ],
-    {
+    basePlotlyLayout({
       margin: { t: 10, r: 16, b: 48, l: 88 },
       xaxis: { title: state.circadianTz === "utc" ? "Hour (UTC)" : "Hour (Eastern Time EDT/EST)" },
       yaxis: { autorange: "reversed" },
-      paper_bgcolor: "rgba(0,0,0,0)",
-    },
+    }),
     { responsive: true, displayModeBar: false }
   );
 }
@@ -312,19 +434,18 @@ function renderSentimentBoxChart() {
     type: "box",
     y: grouped[cat],
     boxpoints: "outliers",
-    marker: { color: CATEGORY_COLORS[cat] || "#475569" },
+    marker: { color: CATEGORY_COLORS[cat] || "#64748b" },
   }));
 
   window.Plotly.newPlot(
     container,
     traces,
-    {
+    basePlotlyLayout({
       margin: { t: 10, r: 16, b: 48, l: 54 },
-      yaxis: { title: "VADER Compound Score", range: [-1.05, 1.05] },
+      xaxis: { gridcolor: "#ebe8e0" },
+      yaxis: { title: "VADER Compound Score", range: [-1.05, 1.05], gridcolor: "#ebe8e0" },
       showlegend: false,
-      paper_bgcolor: "rgba(0,0,0,0)",
-      plot_bgcolor: "#fafbfc",
-    },
+    }),
     { responsive: true, displayModeBar: false }
   );
 }
@@ -335,12 +456,24 @@ function sentimentBadgeClass(label) {
   return "badge badge-neutral";
 }
 
+function updateTableSortHeaders() {
+  document.querySelectorAll("#posts-table th.sortable").forEach((th) => {
+    const col = th.getAttribute("data-sort");
+    if (col === state.sortBy) {
+      th.setAttribute("aria-sort", state.sortOrder === "asc" ? "ascending" : "descending");
+    } else {
+      th.setAttribute("aria-sort", "none");
+    }
+  });
+}
+
 function renderInspectorTable() {
   const tbody = document.getElementById("posts-tbody");
   document.getElementById("inspector-count").textContent = state.posts.length;
+  updateTableSortHeaders();
 
   if (!state.posts.length) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:#68768a;padding:24px;">No submissions match the active filters.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:#716b63;padding:24px;">No submissions match the active filters.</td></tr>`;
     return;
   }
 
@@ -362,7 +495,7 @@ function renderInspectorTable() {
           <td class="num">${p.score_per_day !== null ? p.score_per_day.toFixed(1) : "--"}</td>
           <td class="num"><span class="${sentimentBadgeClass(p.sentiment_label)}">${sentScore}</span></td>
           <td>${escapeHtml(p.nmf_topic_name || "--")}</td>
-          <td>${escapeHtml(dateShort)}</td>
+          <td class="mono">${escapeHtml(dateShort)}</td>
         </tr>
       `;
     })
@@ -379,8 +512,22 @@ function renderInspectorTable() {
   });
 }
 
+function attachLightDismissFallback(dialog) {
+  if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+  dialog.addEventListener("click", (event) => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    const isDialogContent =
+      rect.top <= event.clientY &&
+      event.clientY <= rect.top + rect.height &&
+      rect.left <= event.clientX &&
+      event.clientX <= rect.left + rect.width;
+    if (!isDialogContent) dialog.close();
+  });
+}
+
 function openPostModal(post) {
-  const modal = document.getElementById("post-modal");
+  const dialog = document.getElementById("post-modal");
   const badgesEl = document.getElementById("modal-badges");
   badgesEl.innerHTML = `
     <span class="badge">${escapeHtml(post.category)}</span>
@@ -394,10 +541,10 @@ function openPostModal(post) {
     `Author: u/${post.author || "unknown"} | UTC: ${post.created_utc || "--"} | Eastern (${post.tz_eastern_name || "EST"}): ${post.created_eastern || "--"}`;
 
   document.getElementById("modal-metrics").innerHTML = `
-    <div class="metric-box"><span class="kpi-label">Score</span><strong>${post.score}</strong></div>
-    <div class="metric-box"><span class="kpi-label">Comments</span><strong>${post.comment_count}</strong></div>
-    <div class="metric-box"><span class="kpi-label">Score / Day</span><strong>${post.score_per_day !== null ? post.score_per_day.toFixed(2) : "--"}</strong></div>
-    <div class="metric-box"><span class="kpi-label">NMF Confidence</span><strong>${post.nmf_confidence !== null ? (post.nmf_confidence * 100).toFixed(1) + "%" : "--"}</strong></div>
+    <div class="metric-box"><span class="kpi-label">Score</span><strong class="mono">${post.score}</strong></div>
+    <div class="metric-box"><span class="kpi-label">Comments</span><strong class="mono">${post.comment_count}</strong></div>
+    <div class="metric-box"><span class="kpi-label">Score / Day</span><strong class="mono">${post.score_per_day !== null ? post.score_per_day.toFixed(2) : "--"}</strong></div>
+    <div class="metric-box"><span class="kpi-label">NMF Confidence</span><strong class="mono">${post.nmf_confidence !== null ? (post.nmf_confidence * 100).toFixed(1) + "%" : "--"}</strong></div>
   `;
 
   document.getElementById("modal-body-text").textContent =
@@ -413,12 +560,39 @@ function openPostModal(post) {
     linkEl.style.display = "none";
   }
 
-  modal.hidden = false;
+  if (typeof dialog.showModal === "function") {
+    dialog.showModal();
+  } else {
+    dialog.setAttribute("open", "");
+  }
+}
+
+function activateTab(target) {
+  state.activeTab = target;
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    const isSelected = b.getAttribute("data-tab") === target;
+    b.classList.toggle("active", isSelected);
+    b.setAttribute("aria-selected", String(isSelected));
+    b.setAttribute("tabindex", isSelected ? "0" : "-1");
+  });
+  document.querySelectorAll(".tab-panel").forEach((p) => {
+    p.hidden = p.id !== `tab-${target}`;
+  });
+  document.getElementById("shared-filter-bar").hidden =
+    target === "analyzer" || target === "report";
+  syncUrlState();
+  if (target === "explorer") {
+    renderAllCharts();
+  } else if (target === "report") {
+    loadFiguresAndReport();
+  }
 }
 
 async function refreshFilteredData() {
   const statusEl = document.getElementById("connection-status");
   statusEl.textContent = "Updating slice...";
+  renderActiveFilterTags();
+  syncUrlState();
   try {
     const params = buildFilterParams();
     const data = await fetchJson(`/api/posts?${params.toString()}`);
@@ -428,7 +602,7 @@ async function refreshFilteredData() {
     renderKPIs(data.kpis);
     renderAllCharts();
     renderInspectorTable();
-    statusEl.textContent = `Loaded ${data.kpis.n} of ${state.meta ? state.meta.total_posts : data.kpis.n} posts`;
+    statusEl.textContent = `${data.kpis.n} / ${state.meta ? state.meta.total_posts : data.kpis.n} posts`;
   } catch (err) {
     statusEl.textContent = `API error: ${err.message}`;
   }
@@ -551,7 +725,7 @@ async function loadFiguresAndReport() {
         (fig) => `
         <article class="figure-card">
           <h3>${escapeHtml(fig.title)}</h3>
-          <img src="${escapeHtml(fig.url)}" alt="${escapeHtml(fig.title)}" data-title="${escapeHtml(fig.title)}" data-caption="${escapeHtml(fig.caption)}" />
+          <img src="${escapeHtml(fig.url)}" alt="${escapeHtml(fig.title)}" data-title="${escapeHtml(fig.title)}" data-caption="${escapeHtml(fig.caption)}" loading="lazy" />
           <p class="chart-note">${escapeHtml(fig.caption)}</p>
         </article>
       `
@@ -560,10 +734,15 @@ async function loadFiguresAndReport() {
 
     grid.querySelectorAll("img").forEach((imgEl) => {
       imgEl.addEventListener("click", () => {
+        const dialog = document.getElementById("image-modal");
         document.getElementById("image-modal-title").textContent = imgEl.getAttribute("data-title");
         document.getElementById("image-modal-img").src = imgEl.src;
         document.getElementById("image-modal-caption").textContent = imgEl.getAttribute("data-caption");
-        document.getElementById("image-modal").hidden = false;
+        if (typeof dialog.showModal === "function") {
+          dialog.showModal();
+        } else {
+          dialog.setAttribute("open", "");
+        }
       });
     });
 
@@ -576,6 +755,14 @@ async function loadFiguresAndReport() {
   } catch (err) {
     document.getElementById("statistical-report-body").textContent = `Error loading report: ${err.message}`;
   }
+}
+
+function updateAnalyzerWordCount() {
+  const title = document.getElementById("analyze-title").value.trim();
+  const body = document.getElementById("analyze-body").value.trim();
+  const combined = `${title} ${body}`.trim();
+  const count = combined ? combined.split(/\s+/).length : 0;
+  document.getElementById("analyze-word-count").textContent = `${count} ${count === 1 ? "word" : "words"}`;
 }
 
 async function handleAnalyzeSubmit(event) {
@@ -607,6 +794,18 @@ async function handleAnalyzeSubmit(event) {
     document.getElementById("res-sentiment-compound").textContent =
       `Compound: ${res.sentiment.compound.toFixed(4)} [-1.0 to +1.0]`;
 
+    const pctPos = Math.max(0, Math.min(100, ((res.sentiment.compound + 1) / 2) * 100));
+    document.getElementById("res-vader-scale").innerHTML = `
+      <div class="polarity-scale" aria-label="VADER compound score position">
+        <div class="polarity-marker" style="left:${pctPos.toFixed(1)}%"></div>
+      </div>
+      <div class="polarity-labels">
+        <span>-1.0 Negative</span>
+        <span>0.0 Neutral</span>
+        <span>+1.0 Positive</span>
+      </div>
+    `;
+
     document.getElementById("res-vader-bars").innerHTML = [
       { label: "Positive Proportion", val: res.sentiment.pos, cls: "pos" },
       { label: "Neutral Proportion", val: res.sentiment.neu, cls: "neu" },
@@ -617,7 +816,7 @@ async function handleAnalyzeSubmit(event) {
         <div class="bar-row">
           <span>${item.label}</span>
           <div class="bar-track"><div class="bar-fill ${item.cls}" style="width:${(item.val * 100).toFixed(1)}%"></div></div>
-          <strong>${(item.val * 100).toFixed(1)}%</strong>
+          <strong class="mono">${(item.val * 100).toFixed(1)}%</strong>
         </div>
       `
       )
@@ -636,7 +835,7 @@ async function handleAnalyzeSubmit(event) {
         <div class="bar-row">
           <span title="${escapeHtml(t.name)}">${escapeHtml(t.name.slice(0, 26))}</span>
           <div class="bar-track"><div class="bar-fill" style="width:${(t.share * 100).toFixed(1)}%"></div></div>
-          <strong>${(t.share * 100).toFixed(1)}%</strong>
+          <strong class="mono">${(t.share * 100).toFixed(1)}%</strong>
         </div>
       `
       )
@@ -654,7 +853,7 @@ async function handleAnalyzeSubmit(event) {
               <strong>${escapeHtml(sp.post_title)}</strong>
               <p class="chart-note">${escapeHtml(sp.category)} | Score: ${sp.score} | Comments: ${sp.comment_count}</p>
             </div>
-            <span class="badge">${(sp.similarity * 100).toFixed(1)}% match</span>
+            <span class="badge mono">${(sp.similarity * 100).toFixed(1)}% match</span>
           </div>
         `
         )
@@ -680,21 +879,20 @@ async function handleAnalyzeSubmit(event) {
 }
 
 function wireControls() {
-  // Tabs
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const target = btn.getAttribute("data-tab");
-      state.activeTab = target;
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      document.querySelectorAll(".tab-panel").forEach((p) => {
-        p.hidden = p.id !== `tab-${target}`;
-      });
-      document.getElementById("shared-filter-bar").hidden =
-        target === "analyzer" || target === "report";
-      if (target === "explorer") {
-        renderAllCharts();
-      } else if (target === "report") {
-        loadFiguresAndReport();
+  const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
+
+  tabButtons.forEach((btn, idx) => {
+    btn.addEventListener("click", () => activateTab(btn.getAttribute("data-tab")));
+    btn.addEventListener("keydown", (e) => {
+      let nextIdx = null;
+      if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabButtons.length;
+      else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabButtons.length) % tabButtons.length;
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = tabButtons.length - 1;
+      if (nextIdx !== null) {
+        e.preventDefault();
+        tabButtons[nextIdx].focus();
+        activateTab(tabButtons[nextIdx].getAttribute("data-tab"));
       }
     });
   });
@@ -742,15 +940,7 @@ function wireControls() {
     state.bodyFilter = "all";
     state.minScore = 0;
     state.excludeOutliers = false;
-
-    document.getElementById("filter-search").value = "";
-    document.getElementById("filter-sentiment").value = "";
-    document.getElementById("filter-nmf").value = "";
-    document.getElementById("filter-body").value = "all";
-    document.getElementById("filter-min-score").value = "0";
-    document.getElementById("min-score-val").textContent = "0";
-    document.getElementById("filter-exclude-outliers").checked = false;
-    document.querySelectorAll("#category-chips .chip-btn").forEach((b) => b.classList.remove("active"));
+    applyStateToControls();
     refreshFilteredData();
   });
 
@@ -800,7 +990,7 @@ function wireControls() {
 
   document.getElementById("btn-sort-order").addEventListener("click", (e) => {
     state.sortOrder = state.sortOrder === "desc" ? "asc" : "desc";
-    e.target.textContent = state.sortOrder === "desc" ? "Desc" : "Asc";
+    e.target.textContent = state.sortOrder === "desc" ? "DESC" : "ASC";
     refreshFilteredData();
   });
 
@@ -814,12 +1004,12 @@ function wireControls() {
         state.sortOrder = "desc";
       }
       document.getElementById("sort-by-select").value = state.sortBy;
-      document.getElementById("btn-sort-order").textContent = state.sortOrder === "desc" ? "Desc" : "Asc";
+      document.getElementById("btn-sort-order").textContent = state.sortOrder === "desc" ? "DESC" : "ASC";
       refreshFilteredData();
     });
   });
 
-  // Analyzer form & presets
+  // Analyzer form, presets & word counter
   document.querySelectorAll("[data-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const p = PRESETS[btn.getAttribute("data-preset")];
@@ -827,36 +1017,37 @@ function wireControls() {
       document.getElementById("analyze-title").value = p.title;
       document.getElementById("analyze-flair").value = p.flair;
       document.getElementById("analyze-body").value = p.body;
+      updateAnalyzerWordCount();
     });
+  });
+
+  document.getElementById("analyze-title").addEventListener("input", updateAnalyzerWordCount);
+  document.getElementById("analyze-body").addEventListener("input", updateAnalyzerWordCount);
+
+  document.getElementById("btn-clear-analyze").addEventListener("click", () => {
+    document.getElementById("analyze-title").value = "";
+    document.getElementById("analyze-flair").value = "";
+    document.getElementById("analyze-body").value = "";
+    document.getElementById("analyze-error").hidden = true;
+    document.getElementById("analyze-output").hidden = true;
+    document.getElementById("analyze-placeholder").hidden = false;
+    updateAnalyzerWordCount();
   });
 
   document.getElementById("analyze-form").addEventListener("submit", handleAnalyzeSubmit);
 
-  // Modals
-  document.getElementById("modal-close-btn").addEventListener("click", () => {
-    document.getElementById("post-modal").hidden = true;
-  });
-  document.getElementById("post-modal").addEventListener("click", (e) => {
-    if (e.target.id === "post-modal") e.target.hidden = true;
-  });
-  document.getElementById("image-modal-close").addEventListener("click", () => {
-    document.getElementById("image-modal").hidden = true;
-  });
-  document.getElementById("image-modal").addEventListener("click", (e) => {
-    if (e.target.id === "image-modal") e.target.hidden = true;
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      document.getElementById("post-modal").hidden = true;
-      document.getElementById("image-modal").hidden = true;
-    }
-  });
+  // Native <dialog> light-dismiss fallback for browsers without closedby="any"
+  attachLightDismissFallback(document.getElementById("post-modal"));
+  attachLightDismissFallback(document.getElementById("image-modal"));
 }
 
 async function init() {
+  hydrateStateFromUrl();
   wireControls();
   try {
     await loadMeta();
+    applyStateToControls();
+    activateTab(state.activeTab);
     await refreshFilteredData();
   } catch (err) {
     document.getElementById("connection-status").textContent = `Initialization failed: ${err.message}`;
